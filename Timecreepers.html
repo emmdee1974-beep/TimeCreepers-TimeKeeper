@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>TimeCreepers TimeKeeper</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=UnifrakturCook:wght@700&display=swap');
+    body {
+      font-family: 'UnifrakturCook', cursive;
+      padding: 20px;
+      color: crimson;
+      background-color: #fefefe;
+    }
+    #controls {
+      margin-bottom: 20px;
+    }
+    #legend {
+      margin-top: 20px;
+      display: flex;
+      flex-wrap: wrap;
+    }
+    .legend-item {
+      margin-right: 15px;
+      cursor: pointer;
+      color: crimson;
+    }
+    .legend-item.inactive {
+      text-decoration: line-through;
+      color: darkred;
+    }
+    canvas {
+      max-height: 400px;
+    }
+  </style>
+</head>
+<body>
+  <h1>TimeCreepers TimeKeeper</h1>
+  <p>Co-authored by Michale Duncan & ChatGPT</p>
+  <div id="controls">
+    <input type="text" id="apiKey" placeholder="Enter Torn API key">
+    <button onclick="startPolling()">Start Tracking</button>
+  </div>
+  <canvas id="activityChart" width="600" height="400"></canvas>
+  <div id="legend"></div>
+
+  <script>
+    let chart;
+    let membersData = [];
+    let pollInterval;
+
+    function loadData() {
+      const apiKeyInput = document.getElementById('apiKey');
+      const apiKey = apiKeyInput.value.trim();
+      if (!apiKey) return alert('Please enter your API key');
+
+      // Hide API input once entered
+      apiKeyInput.style.display = 'none';
+
+      return fetch(`https://api.torn.com/faction/?selections=basic&key=${apiKey}`)
+        .then(r => r.json())
+        .then(data => {
+          membersData = Object.values(data.members);
+          updateActivityHistory();
+          drawChart();
+        });
+    }
+
+    function startPolling() {
+      loadData();
+      if (pollInterval) clearInterval(pollInterval);
+      pollInterval = setInterval(loadData, 3600 * 1000); // every hour
+    }
+
+    function updateActivityHistory() {
+      let history = JSON.parse(localStorage.getItem('activityHistory') || '{}');
+      const tornOffset = -5;
+
+      membersData.forEach(member => {
+        const id = member.player_id || member.id || member.name;
+        if (!history[id]) history[id] = Array(24).fill(0);
+        const ts = member.last_action.timestamp;
+        const date = new Date(ts * 1000);
+        const hour = (date.getUTCHours() + tornOffset + 24) % 24;
+        history[id][hour] = 1;
+      });
+
+      localStorage.setItem('activityHistory', JSON.stringify(history));
+    }
+
+    function drawChart() {
+      const ctx = document.getElementById('activityChart').getContext('2d');
+      const labels = Array.from({length: 24}, (_, i) => `${i}:00`);
+      const history = JSON.parse(localStorage.getItem('activityHistory') || '{}');
+
+      const datasets = membersData.map((member, index) => {
+        const id = member.player_id || member.id || member.name;
+        return {
+          label: `${index+1}. ${member.name}`,
+          data: history[id] || Array(24).fill(0),
+          backgroundColor: 'rgba(255,0,0,0.5)',
+          borderColor: 'red',
+          borderWidth: 1,
+          maxBarThickness: 30,
+          hidden: true
+        };
+      });
+
+      if (chart) chart.destroy();
+      chart = new Chart(ctx, {
+        type: 'bar',
+        data: { labels, datasets },
+        options: {
+          plugins: {
+            legend: { display: false },
+            title: { display: true, text: 'Member Activity by Hour (Torn City Time UTC-5)' }
+          },
+          scales: {
+            x: { title: { display: true, text: 'Hour' } },
+            y: { display: false, suggestedMax: 5 }
+          }
+        }
+      });
+
+      drawLegend();
+    }
+
+    function drawLegend() {
+      const legendDiv = document.getElementById('legend');
+      legendDiv.innerHTML = '';
+      membersData.forEach((member, index) => {
+        const item = document.createElement('div');
+        item.className = 'legend-item inactive';
+        item.innerText = `${index+1}. ${member.name}`;
+        item.onclick = () => toggleMember(index);
+        legendDiv.appendChild(item);
+      });
+    }
+
+    function toggleMember(index) {
+      const dataset = chart.data.datasets[index];
+      dataset.hidden = !dataset.hidden;
+      const items = document.getElementsByClassName('legend-item');
+      items[index].classList.toggle('inactive', dataset.hidden);
+      chart.update();
+    }
+  </script>
+</body>
+</html>
